@@ -56,6 +56,7 @@ Overlays (popover, dropdown-menu, tooltip, dialog, command) → select → layou
 
 ```bash
 bun run --filter @almach/ui build
+bun run --filter @almach/ui test
 bun run lint:ui
 ```
 
