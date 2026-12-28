@@ -1,4 +1,4 @@
-import { CurrencySelect, Input, Label } from "@almach/ui";
+import { CurrencySelect, type CurrencyValue, Input, Label } from "@almach/ui";
 import * as React from "react";
 import { ComponentDoc } from "../../component-doc";
 
@@ -32,6 +32,18 @@ export function CurrencyInputPage() {
     {val.currency} {val.amount.toLocaleString()}
   </p>
 )}`,
+        },
+        {
+          title: "Locale",
+          description:
+            'Pass locale to show and type amounts the local way: "1.250.000,5" in id-ID, "1,250.75" in en-US. While typing, only the locale\'s decimal mark starts decimals, up to the currency\'s digits (none for IDR and JPY, so it is ignored there); every other separator is dropped and the groups are put back for you. Pasting "Rp 15.000", "IDR 15.000,50" or "$1,250.75" strips the symbol or code. In pasted text with both "." and ",", the last one is the decimal. With only one kind, the locale\'s own decimal mark is a decimal unless exactly three digits follow it in a currency without decimals ("1,500" in id-ID with IDR is 1500; "1.500" in en-US with USD is 1.5); any other mark groups when exactly three digits follow it and is a decimal otherwise ("12.5" in id-ID is 12,5). Pasted decimals beyond the currency\'s round half up. onChange still emits a number.',
+          preview: <LocaleExample />,
+          code: `const [rupiah, setRupiah] = React.useState({ amount: 1117608440, currency: "IDR" });
+const [dollars, setDollars] = React.useState({ amount: 1250.75, currency: "USD" });
+
+<Input.Currency locale="id-ID" value={rupiah} onChange={setRupiah} />
+<Input.Currency locale="en-US" value={dollars} onChange={setDollars} />`,
+          centered: false,
         },
         {
           title: "With label",
@@ -186,13 +198,26 @@ const LIMITED = CURRENCIES.filter((c) =>
           name: "currencies",
           type: "CurrencyDef[]",
           description:
-            "Override the currency list. Defaults to the built-in CURRENCIES (36 entries). Mark currencies with popular: true to show them in the 'Popular' group.",
+            "Override the currency list. Defaults to the built-in CURRENCIES (36 entries). Mark currencies with popular: true to show them in the 'Popular' group, and set fractionDigits to fix how many decimals a currency takes with locale.",
+        },
+        {
+          name: "locale",
+          type: "string",
+          description:
+            'BCP 47 locale for the amount, e.g. "id-ID", "en-US", "ja-JP". Sets the grouping and decimal separators shown and accepted, and limits decimals to the currency\'s digits (fractionDigits prop, else CurrencyDef.fractionDigits, else Intl; IDR and JPY have none). Negative amounts are not accepted, as without it. Omit it and fractionDigits to keep the fixed "1,234.56" format.',
+        },
+        {
+          name: "fractionDigits",
+          type: "number",
+          description:
+            'Decimals allowed for the selected currency, overriding its own (e.g. 0 for IDR). Turns on the same typing, paste and display rules as locale, in "en-US" when locale is not set.',
         },
         {
           name: "placeholder",
           type: "string",
           default: '"0.00"',
-          description: "Placeholder shown in the amount field when empty.",
+          description:
+            'Placeholder shown in the amount field when empty. With locale or fractionDigits, defaults to zero in that locale and currency ("0,00", or "0" for IDR).',
         },
         {
           name: "renderFlag",
@@ -280,6 +305,45 @@ function ControlledExample() {
           </span>
         </p>
       )}
+    </div>
+  );
+}
+
+function LocaleExample() {
+  const [rupiah, setRupiah] = React.useState<CurrencyValue>({
+    amount: 1117608440,
+    currency: "IDR",
+  });
+  const [dollars, setDollars] = React.useState<CurrencyValue>({
+    amount: 1250.75,
+    currency: "USD",
+  });
+  return (
+    <div className="grid w-full max-w-xl gap-4 sm:grid-cols-2">
+      <div className="space-y-1.5">
+        <Label htmlFor="locale-id-demo">Total tagihan</Label>
+        <Input.Currency
+          id="locale-id-demo"
+          locale="id-ID"
+          value={rupiah}
+          onChange={setRupiah}
+        />
+        <p className="text-xs text-muted-foreground tabular-nums">
+          amount: {String(rupiah.amount)}
+        </p>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="locale-en-demo">Invoice total</Label>
+        <Input.Currency
+          id="locale-en-demo"
+          locale="en-US"
+          value={dollars}
+          onChange={setDollars}
+        />
+        <p className="text-xs text-muted-foreground tabular-nums">
+          amount: {String(dollars.amount)}
+        </p>
+      </div>
     </div>
   );
 }

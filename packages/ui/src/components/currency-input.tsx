@@ -4,6 +4,21 @@ import { cn } from "@almach/utils";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import * as React from "react";
 import { useIsMobile } from "../hooks/use-media-query.js";
+import {
+  amountToRaw,
+  editAmount,
+  editLocaleAmount,
+  finalizeRaw,
+  formatAmount,
+  formatAmountRaw,
+  intlFractionDigits,
+  type LocaleAmountEdit,
+  parseAmount,
+  parsePastedAmount,
+  rawToAmount,
+  resolveAmountFormat,
+  roundRaw,
+} from "./_currency-amount.js";
 import { browserFieldProps, type FieldBrowserProps } from "./_field.js";
 import { MOTION_INTERACTIVE } from "./_motion.js";
 import { mergeRefs } from "./_refs.js";
@@ -39,6 +54,12 @@ export interface CurrencyDef {
   countryCode?: string;
   /** Show this currency first in the "Popular" section. */
   popular?: boolean;
+  /**
+   * Digits after the decimal separator when `locale` or `fractionDigits` is
+   * set on `Input.Currency`, e.g. 0 for IDR. Defaults to what
+   * `Intl.NumberFormat` reports for the code (2 for most).
+   */
+  fractionDigits?: number;
 }
 
 export interface CurrencyValue {
@@ -93,6 +114,18 @@ export interface InputCurrencyProps extends FieldBrowserProps {
   currencySelector?: CurrencySelectorMode;
   /** Text in the currency picker, for translation. */
   labels?: CurrencyPickerLabels | undefined;
+  /**
+   * BCP 47 locale for the amount, e.g. "id-ID", "en-US", "ja-JP". Sets the
+   * grouping and decimal separators shown and accepted while typing, and limits
+   * decimals to the currency's `fractionDigits`. Without it (and without
+   * `fractionDigits`) the field keeps its fixed "1,234.56" format.
+   */
+  locale?: string | undefined;
+  /**
+   * Decimals allowed for whichever currency is selected, overriding the
+   * currency's own. Setting it alone formats as "en-US".
+   */
+  fractionDigits?: number | undefined;
   disabled?: boolean;
   error?: boolean;
   size?: FieldSize;
@@ -133,6 +166,7 @@ export const CURRENCIES: CurrencyDef[] = [
     name: "Japanese Yen",
     countryCode: "JP",
     popular: true,
+    fractionDigits: 0,
   },
   {
     code: "CHF",
@@ -166,7 +200,13 @@ export const CURRENCIES: CurrencyDef[] = [
   { code: "INR", symbol: "₹", name: "Indian Rupee", countryCode: "IN" },
   { code: "BRL", symbol: "R$", name: "Brazilian Real", countryCode: "BR" },
   { code: "MXN", symbol: "$", name: "Mexican Peso", countryCode: "MX" },
-  { code: "KRW", symbol: "₩", name: "South Korean Won", countryCode: "KR" },
+  {
+    code: "KRW",
+    symbol: "₩",
+    name: "South Korean Won",
+    countryCode: "KR",
+    fractionDigits: 0,
+  },
   { code: "SGD", symbol: "S$", name: "Singapore Dollar", countryCode: "SG" },
   { code: "HKD", symbol: "HK$", name: "Hong Kong Dollar", countryCode: "HK" },
   { code: "NOK", symbol: "kr", name: "Norwegian Krone", countryCode: "NO" },
@@ -179,18 +219,48 @@ export const CURRENCIES: CurrencyDef[] = [
   { code: "SAR", symbol: "﷼", name: "Saudi Riyal", countryCode: "SA" },
   { code: "PLN", symbol: "zł", name: "Polish Złoty", countryCode: "PL" },
   { code: "CZK", symbol: "Kč", name: "Czech Koruna", countryCode: "CZ" },
-  { code: "HUF", symbol: "Ft", name: "Hungarian Forint", countryCode: "HU" },
+  {
+    code: "HUF",
+    symbol: "Ft",
+    name: "Hungarian Forint",
+    countryCode: "HU",
+    fractionDigits: 0,
+  },
   { code: "THB", symbol: "฿", name: "Thai Baht", countryCode: "TH" },
-  { code: "IDR", symbol: "Rp", name: "Indonesian Rupiah", countryCode: "ID" },
+  {
+    code: "IDR",
+    symbol: "Rp",
+    name: "Indonesian Rupiah",
+    countryCode: "ID",
+    fractionDigits: 0,
+  },
   { code: "MYR", symbol: "RM", name: "Malaysian Ringgit", countryCode: "MY" },
   { code: "PHP", symbol: "₱", name: "Philippine Peso", countryCode: "PH" },
-  { code: "VND", symbol: "₫", name: "Vietnamese Dong", countryCode: "VN" },
+  {
+    code: "VND",
+    symbol: "₫",
+    name: "Vietnamese Dong",
+    countryCode: "VN",
+    fractionDigits: 0,
+  },
   { code: "ILS", symbol: "₪", name: "Israeli Shekel", countryCode: "IL" },
   { code: "EGP", symbol: "E£", name: "Egyptian Pound", countryCode: "EG" },
   { code: "NGN", symbol: "₦", name: "Nigerian Naira", countryCode: "NG" },
   { code: "UAH", symbol: "₴", name: "Ukrainian Hryvnia", countryCode: "UA" },
-  { code: "CLP", symbol: "$", name: "Chilean Peso", countryCode: "CL" },
-  { code: "COP", symbol: "$", name: "Colombian Peso", countryCode: "CO" },
+  {
+    code: "CLP",
+    symbol: "$",
+    name: "Chilean Peso",
+    countryCode: "CL",
+    fractionDigits: 0,
+  },
+  {
+    code: "COP",
+    symbol: "$",
+    name: "Colombian Peso",
+    countryCode: "CO",
+    fractionDigits: 0,
+  },
   { code: "PEN", symbol: "S/", name: "Peruvian Sol", countryCode: "PE" },
 ];
 
@@ -248,40 +318,6 @@ export function CurrencyFlagEmoji({ countryCode }: { countryCode: string }) {
 
 function defaultRenderFlag(countryCode: string): React.ReactNode {
   return <CurrencyFlagEmoji countryCode={countryCode} />;
-}
-
-/* ── Number helpers ───────────────────────────────────────────────────────── */
-
-function parseAmount(raw: string): number | null {
-  const str = raw.trim().replace(/,/g, "");
-  if (!str) return null;
-  const n = parseFloat(str);
-  return Number.isNaN(n) ? null : n;
-}
-
-/**
- * Always formats with "." as the decimal point and "," as the thousands
- * separator — matching what `parseAmount`/`applyThousandSeparator` assume
- * while typing. Deliberately NOT locale-aware: `Intl.NumberFormat(undefined, …)`
- * would pick up the browser/OS locale, and in locales where "," is the
- * decimal separator (e.g. id-ID, most of Europe) the displayed value and the
- * typing parser would disagree on every edit — the field looks "stuck"
- * because each keystroke gets reinterpreted as a different number.
- */
-function formatAmount(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(amount);
-}
-
-/** Apply thousand-separator to the integer part while the user types. */
-function applyThousandSeparator(raw: string): string {
-  if (!raw) return "";
-  const dotIdx = raw.indexOf(".");
-  const intPart = dotIdx >= 0 ? raw.slice(0, dotIdx) : raw;
-  const decPart = dotIdx >= 0 ? raw.slice(dotIdx) : "";
-  return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + decPart;
 }
 
 /* ── Labels ───────────────────────────────────────────────────────────────── */
@@ -558,6 +594,10 @@ function findCurrency(currencies: CurrencyDef[], code: string): CurrencyDef {
   );
 }
 
+function currencyFractionDigits(currency: CurrencyDef): number {
+  return currency.fractionDigits ?? intlFractionDigits(currency.code);
+}
+
 /* ── CurrencySelect ───────────────────────────────────────────────────────── */
 
 export interface CurrencySelectProps {
@@ -701,10 +741,12 @@ export const InputCurrency = React.forwardRef<
     onChange,
     defaultCurrency = "USD",
     currencies = CURRENCIES,
-    placeholder = "0.00",
+    placeholder,
     renderFlag = defaultRenderFlag,
     currencySelector = "editable",
     labels,
+    locale,
+    fractionDigits,
     disabled,
     error,
     size = "default",
@@ -718,10 +760,53 @@ export const InputCurrency = React.forwardRef<
   const [currency, setCurrency] = React.useState(
     value?.currency ?? defaultCurrency,
   );
-  const [displayValue, setDisplayValue] = React.useState<string>(() =>
-    value?.amount != null ? formatAmount(value.amount) : "",
-  );
+  /** Display text without a locale; canonical digits ("1234.5") with one. */
+  const [entry, setEntry] = React.useState<string>(() => {
+    if (value?.amount == null) return "";
+    if (!locale && fractionDigits === undefined) {
+      return formatAmount(value.amount);
+    }
+    const initial = findCurrency(currencies, value.currency ?? defaultCurrency);
+    return amountToRaw(
+      value.amount,
+      fractionDigits ?? currencyFractionDigits(initial),
+    );
+  });
   const [selectorOpen, setSelectorOpen] = React.useState(false);
+  const [selectionRequest, setSelectionRequest] = React.useState(0);
+
+  const selectedCurrency = findCurrency(currencies, currency);
+  const amountFormat = React.useMemo(
+    () =>
+      !locale && fractionDigits === undefined
+        ? null
+        : resolveAmountFormat(
+            locale || "en-US",
+            fractionDigits ?? currencyFractionDigits(selectedCurrency),
+          ),
+    [
+      locale,
+      fractionDigits,
+      selectedCurrency.code,
+      selectedCurrency.fractionDigits,
+    ],
+  );
+
+  const [entryLocalized, setEntryLocalized] = React.useState(
+    amountFormat !== null,
+  );
+  if (entryLocalized !== (amountFormat !== null)) {
+    setEntryLocalized(amountFormat !== null);
+    const amount = amountFormat ? parseAmount(entry) : rawToAmount(entry);
+    setEntry(
+      amount === null
+        ? ""
+        : amountFormat
+          ? amountToRaw(amount, amountFormat.fractionDigits)
+          : formatAmount(amount),
+    );
+  }
+  const display = amountFormat ? formatAmountRaw(entry, amountFormat) : entry;
 
   const inputRef = React.useRef<HTMLInputElement>(null);
   const pendingSelectionRef = React.useRef<number | null>(null);
@@ -745,46 +830,84 @@ export const InputCurrency = React.forwardRef<
     const amount = value?.amount ?? null;
     if (amount === lastEmittedAmount.current) return;
     lastEmittedAmount.current = amount;
-    setDisplayValue(amount != null ? formatAmount(amount) : "");
+    setEntry(
+      amount == null
+        ? ""
+        : amountFormat
+          ? amountToRaw(amount, amountFormat.fractionDigits)
+          : formatAmount(amount),
+    );
   }, [value?.amount]);
-
-  const selectedCurrency = findCurrency(currencies, currency);
 
   const selectCurrency = (code: string) => {
     setCurrency(code);
-    const amount = parseAmount(displayValue);
+    let amount: number | null;
+    if (amountFormat) {
+      const raw = roundRaw(
+        entry,
+        fractionDigits ??
+          currencyFractionDigits(findCurrency(currencies, code)),
+      );
+      setEntry(raw);
+      amount = rawToAmount(raw);
+    } else {
+      amount = parseAmount(entry);
+    }
     lastEmittedAmount.current = amount;
     onChange?.({ amount, currency: code });
     setTimeout(() => inputRef.current?.focus(), 0);
   };
 
-  const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const cursor = e.target.selectionStart ?? e.target.value.length;
-    const keptBeforeCursor = e.target.value
-      .slice(0, cursor)
-      .replace(/[^\d.]/g, "").length;
-
-    const raw = e.target.value
-      .replace(/[^\d.]/g, "")
-      .replace(/(\..*)\./g, "$1");
-    const formatted = applyThousandSeparator(raw);
-
-    let kept = 0;
-    let nextCursor = formatted.length;
-    for (let i = 0; i < formatted.length; i++) {
-      if (/[\d.]/.test(formatted[i] ?? "")) kept++;
-      if (kept === keptBeforeCursor) {
-        nextCursor = i + 1;
-        break;
-      }
-    }
-    if (keptBeforeCursor === 0) nextCursor = 0;
-
-    pendingSelectionRef.current = nextCursor;
-    setDisplayValue(formatted);
-    const amount = parseAmount(raw);
+  const applyLocaleEdit = (next: LocaleAmountEdit) => {
+    pendingSelectionRef.current = next.cursor;
+    setSelectionRequest((n) => n + 1);
+    setEntry(next.raw);
+    const amount = rawToAmount(next.raw);
     lastEmittedAmount.current = amount;
     onChange?.({ amount, currency });
+  };
+
+  const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const cursor = e.target.selectionStart ?? e.target.value.length;
+    if (amountFormat) {
+      const native = e.nativeEvent;
+      applyLocaleEdit(
+        editLocaleAmount(
+          e.target.value,
+          cursor,
+          amountFormat,
+          native instanceof InputEvent ? native.inputType : undefined,
+          entry,
+        ),
+      );
+      return;
+    }
+
+    const next = editAmount(e.target.value, cursor);
+    pendingSelectionRef.current = next.cursor;
+    setEntry(next.display);
+    lastEmittedAmount.current = next.amount;
+    onChange?.({ amount: next.amount, currency });
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    if (!amountFormat) return;
+    e.preventDefault();
+    const pasted = parsePastedAmount(
+      e.clipboardData.getData("text"),
+      amountFormat,
+    );
+    if (pasted === null) return;
+    const start = e.currentTarget.selectionStart ?? display.length;
+    const end = e.currentTarget.selectionEnd ?? start;
+    const inserted = formatAmountRaw(pasted, amountFormat);
+    applyLocaleEdit(
+      editLocaleAmount(
+        display.slice(0, start) + inserted + display.slice(end),
+        start + inserted.length,
+        amountFormat,
+      ),
+    );
   };
 
   React.useLayoutEffect(() => {
@@ -795,11 +918,15 @@ export const InputCurrency = React.forwardRef<
       );
       pendingSelectionRef.current = null;
     }
-  }, [displayValue]);
+  }, [entry, selectionRequest]);
 
   const handleBlur = () => {
-    const parsed = parseAmount(displayValue);
-    if (parsed !== null) setDisplayValue(formatAmount(parsed));
+    if (amountFormat) {
+      setEntry(finalizeRaw(entry, amountFormat.fractionDigits));
+      return;
+    }
+    const parsed = parseAmount(entry);
+    if (parsed !== null) setEntry(formatAmount(parsed));
   };
 
   /* Shared currency badge (trigger + readonly) */
@@ -887,7 +1014,11 @@ export const InputCurrency = React.forwardRef<
           <input
             type="hidden"
             name={name}
-            value={value?.amount ?? parseAmount(displayValue) ?? ""}
+            value={
+              value?.amount ??
+              (amountFormat ? rawToAmount(entry) : parseAmount(entry)) ??
+              ""
+            }
           />
 
           <input type="hidden" name={`${name}Currency`} value={currency} />
@@ -899,14 +1030,25 @@ export const InputCurrency = React.forwardRef<
         {...browserFieldProps(browserProps, {
           autoComplete: "off",
           spellCheck: false,
-          inputMode: "decimal",
+          inputMode: amountFormat?.fractionDigits === 0 ? "numeric" : "decimal",
         })}
         ref={mergeRefs(ref, inputRef)}
         id={id}
         type="text"
-        placeholder={placeholder}
-        value={displayValue}
+        placeholder={
+          placeholder ??
+          (amountFormat
+            ? formatAmountRaw(
+                amountFormat.fractionDigits
+                  ? `0.${"0".repeat(amountFormat.fractionDigits)}`
+                  : "0",
+                amountFormat,
+              )
+            : "0.00")
+        }
+        value={display}
         onChange={handleAmountChange}
+        onPaste={handlePaste}
         onBlur={handleBlur}
         disabled={disabled}
         aria-label="Amount"

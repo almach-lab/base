@@ -184,6 +184,7 @@ import { Input } from "@almach/ui";
 <Input.Currency />
 <Input.Currency defaultCurrency="EUR" />
 <Input.Currency value={{ amount: 1234.56, currency: "EUR" }} onChange={setVal} />
+<Input.Currency locale="id-ID" value={{ amount: 1117608440, currency: "IDR" }} onChange={setVal} /> // shows 1.117.608.440
 
 // Custom flag renderer (CDN images, SVG libraries, etc.)
 <Input.Currency
@@ -237,7 +238,9 @@ Keyboard nav flows continuously across both groups — arrow-right/separator out
 | `defaultCurrency` | `string` | `"USD"` | Initial currency code (uncontrolled). Ignored when `value` is supplied |
 | `currencies` | `CurrencyDef[]` | built-in 36 | Override the currency list. Set `popular: true` to show in Popular group |
 | `renderFlag` | `(countryCode: string, currency: CurrencyDef) => ReactNode` | `<CurrencyFlagBadge />` | Custom flag renderer. See examples below. |
-| `placeholder` | `string` | `"0.00"` | Amount field placeholder |
+| `placeholder` | `string` | `"0.00"` | Amount field placeholder (with `locale` or `fractionDigits`: zero in that locale, e.g. `"0,00"`, `"0"` for IDR) |
+| `locale` | `string` | — | BCP 47 locale, e.g. `"id-ID"`. Display uses its separators; typing keeps only its decimal mark and regroups. Paste accepts `"Rp 15.000"`, `"$1,250.75"`: with both marks the last is the decimal; with one, the locale's decimal mark is a decimal unless exactly three digits follow in a 0-decimal currency, any other mark groups only before exactly three digits. Pasted extra decimals round. Omit (with `fractionDigits`) for the fixed `"1,234.56"` format |
+| `fractionDigits` | `number` | — | Decimals for the selected currency, overriding `CurrencyDef.fractionDigits` and Intl (e.g. `0` for IDR). Alone it applies the `locale` rules in `"en-US"` |
 | `currencySelector` | `"editable" \| "readonly" \| "hidden"` | `"editable"` | `"editable"` = dropdown; `"readonly"` = static badge; `"hidden"` = selector removed |
 | `error` | `boolean` | `false` | Applies destructive ring; sets `aria-invalid` |
 | `disabled` | `boolean` | `false` | Disables amount input and currency selector |
@@ -245,7 +248,7 @@ Keyboard nav flows continuously across both groups — arrow-right/separator out
 | `className` | `string` | — | Extra classes on the outer wrapper div |
 | `size` | `"sm" \| "default" \| "lg"` | `"default"` | Field height, padding, and text size |
 
-`CurrencyDef`: `{ code: string; symbol: string; name: string; countryCode?: string; popular?: boolean }`
+`CurrencyDef`: `{ code: string; symbol: string; name: string; countryCode?: string; popular?: boolean; fractionDigits?: number }` (`fractionDigits` only applies with `locale` or the `fractionDigits` prop; defaults to Intl's digits for the code)
 
 `CurrencySelectorMode`: `"editable" | "readonly" | "hidden"`
 
