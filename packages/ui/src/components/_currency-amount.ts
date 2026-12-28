@@ -216,6 +216,16 @@ export function editLocaleAmount(
   let hasMark = false;
   let before = 0;
 
+  // A typed decimal mark stays in the text even for a currency without
+  // decimals ("1,250,000." until the field is left), so digits typed after it
+  // are dropped as cents that cannot exist instead of joining the whole
+  // number: "1250000.5" in IDR must never become 12,500,005. There it is only
+  // taken at the end of the number (or kept where it already was); typed in
+  // the middle it is ignored, so it never cuts off digits already there.
+  const lastDigit = Math.max(
+    ...[...text].map((c, i) => (isDigit(normalizeChar(c)) ? i : -1)),
+  );
+  const markBefore = previousRaw?.includes(".") ?? false;
   for (let i = 0; i < text.length; i++) {
     const ch = normalizeChar(text[i] ?? "");
     let kept = false;
@@ -227,7 +237,11 @@ export function editLocaleAmount(
         frac += ch;
         kept = true;
       }
-    } else if (!hasMark && format.fractionDigits > 0 && ch === format.decimal) {
+    } else if (
+      !hasMark &&
+      ch === format.decimal &&
+      (format.fractionDigits > 0 || markBefore || i > lastDigit)
+    ) {
       hasMark = true;
       kept = true;
     }
