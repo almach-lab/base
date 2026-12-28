@@ -123,11 +123,13 @@ describe("typing digit by digit", () => {
     expect(rawToAmount(type(f, "15.000").raw)).toBe(15000);
   });
 
-  test("id-ID IDR ignores a decimal separator", () => {
+  test("id-ID IDR: digits after a typed decimal comma are dropped, never added to the whole", () => {
     const f = format("id-ID", "IDR");
-    expect(shown(type(f, "15,"))).toBe("15|");
-    expect(shown(type(f, "1,500"))).toBe("1.500|");
-    expect(rawToAmount(type(f, "1,500").raw)).toBe(1500);
+    expect(shown(type(f, "15,"))).toBe("15,|");
+    expect(rawToAmount(type(f, "15,").raw)).toBe(15);
+    expect(shown(type(f, "1.250.000,5"))).toBe("1.250.000,|");
+    expect(rawToAmount(type(f, "1.250.000,5").raw)).toBe(1250000);
+    expect(finalizeRaw(type(f, "1.250.000,5").raw, 0)).toBe("1250000");
   });
 
   test("id-ID USD takes a comma as the decimal", () => {
@@ -154,16 +156,20 @@ describe("typing digit by digit", () => {
     expect(shown(type(f, "1.2.3"))).toBe("1.23|");
   });
 
-  test("en-US IDR ignores the decimal point", () => {
+  test("en-US IDR: digits after a typed decimal point are dropped, never added to the whole", () => {
     const f = format("en-US", "IDR");
-    expect(shown(type(f, "15000.5"))).toBe("150,005|");
+    expect(shown(type(f, "15000.5"))).toBe("15,000.|");
+    expect(rawToAmount(type(f, "15000.5").raw)).toBe(15000);
+    expect(rawToAmount(type(f, "1,250,000.5").raw)).toBe(1250000);
+    expect(finalizeRaw(type(f, "1,250,000.5").raw, 0)).toBe("1250000");
   });
 
   test("ja-JP JPY, including full-width digits from an IME", () => {
     const f = format("ja-JP", "JPY");
     expect(shown(type(f, "1234567"))).toBe("1,234,567|");
     expect(shown(type(f, "１２３４"))).toBe("1,234|");
-    expect(shown(type(f, "12.5"))).toBe("125|");
+    expect(shown(type(f, "12.5"))).toBe("12.|");
+    expect(rawToAmount(type(f, "12.5").raw)).toBe(12);
   });
 
   test("ja-JP EUR", () => {
@@ -346,7 +352,14 @@ describe("ambiguity: input that only makes sense the other way", () => {
   test('"1,500" for a currency without decimals is read as grouping', () => {
     expect(parsePastedAmount("1,500", format("id-ID", "IDR"))).toBe("1500");
     expect(parsePastedAmount("1.500", format("en-US", "JPY"))).toBe("1500");
-    expect(rawToAmount(type(format("id-ID", "IDR"), "1,500").raw)).toBe(1500);
+  });
+
+  test("typed digit by digit, a decimal mark in a currency without decimals ends the amount, visibly", () => {
+    // Typing cannot tell "1,500" (grouping) from "1,5" (a decimal) until later
+    // keys arrive; it keeps what is certain and shows the mark, never scales.
+    const s = type(format("id-ID", "IDR"), "1,500");
+    expect(shown(s)).toBe("1,|");
+    expect(rawToAmount(s.raw)).toBe(1);
   });
 
   test("groups not of three digits are read as a decimal, not scaled", () => {
